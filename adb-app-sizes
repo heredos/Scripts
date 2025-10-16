@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+get_field() {
+  # Find correct field
+  RES="$(echo "$1" | perl -ne 'print $1,$/ if /^'"$2"': (.+)$/')"
+  # If numeric values, translate from bytes into GB with 0.1 percision
+  if [[ -n "${3:-}" ]]; then
+    RES="$(echo "$RES" | jq '. | map(. / 1024 / 1024 / 1024 | (. * 10 | floor | . / 10)) ')"
+  fi
+  # Return
+  echo "$RES"
+}
+
+# https://android.stackexchange.com/a/220444
+RAW="$(adb shell dumpsys diskstats)"
+
+echo '{}' | jq \ 
+  --argjson names "$(get_field "$RAW" "Package Names")" \
+  --argjson sizes "$(get_field "$RAW" "App Sizes" n)" \
+  --argjson data "$(get_field "$RAW" "App Data Sizes" n)" \
+  --argjson cache "$(get_field "$RAW" "Cache Sizes" n)" \
+  '[$names, $sizes, $data, $cache] | transpose | .[] | {"name": .[0], "app": .[1], "data": .[2], "cache":.[3]} | (.total = .app + .data + .cache)' |
+  jq -s 'sort_by(.total) | reverse' | 
+  jq -c '.[]'
+
